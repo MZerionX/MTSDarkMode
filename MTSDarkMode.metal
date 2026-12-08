@@ -187,40 +187,29 @@ static inline float sd_rounded_box(float2 p, float2 halfSize, float r) {
     return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
 }
 
-// Soft 17-tap golden-angle Vogel disc blur for silky frosted Liquid Glass (zero ring stepping)
-constant float2 kGlassOffsets[16] = {
-    float2( 0.250f,  0.000f), float2(-0.184f,  0.302f),
-    float2( 0.038f, -0.431f), float2( 0.243f,  0.437f),
-    float2(-0.487f, -0.274f), float2( 0.594f, -0.145f),
-    float2(-0.371f,  0.548f), float2(-0.077f, -0.703f),
-    float2( 0.562f,  0.506f), float2(-0.785f, -0.097f),
-    float2( 0.585f, -0.586f), float2(-0.031f,  0.865f),
-    float2(-0.620f, -0.654f), float2( 0.916f,  0.175f),
-    float2(-0.713f,  0.655f), float2( 0.140f, -0.990f)
-};
+// Creamy 5x5 Gaussian backdrop blur (zero circular ring ghosts on sharp text strokes)
+constant float kGaussW[5] = { 0.06136f, 0.24477f, 0.38774f, 0.24477f, 0.06136f };
 
 static inline float3 sample_frosted_backdrop(texture2d<float, access::read> src,
                                              float2 center,
                                              float maxY,
-                                             float radiusPx,
+                                             float stepPx,
                                              uint2 maxCoord,
                                              constant MTSDarkUniforms &u) {
-    float2 cp = float2(center.x, min(center.y, maxY));
-    float3 acc = read_srgb_clamped(src, cp, maxCoord, u.isLinear) * 0.12f;
-    float wSum = 0.12f;
-    for (int i = 0; i < 16; ++i) {
-        float r2 = dot(kGlassOffsets[i], kGlassOffsets[i]);
-        float w = exp(-r2 * 1.45f) * 0.09f;
-        float2 sp = center + kGlassOffsets[i] * radiusPx;
-        sp.y = min(sp.y, maxY);
-        acc += read_srgb_clamped(src, sp, maxCoord, u.isLinear) * w;
-        wSum += w;
+    float3 acc = float3(0.0f);
+    for (int j = -2; j <= 2; ++j) {
+        float wy = kGaussW[j + 2];
+        float sy = min(center.y + float(j) * stepPx, maxY);
+        for (int i = -2; i <= 2; ++i) {
+            float w = wy * kGaussW[i + 2];
+            float sx = center.x + float(i) * stepPx * 1.15f;
+            acc += read_srgb_clamped(src, float2(sx, sy), maxCoord, u.isLinear) * w;
+        }
     }
-    float3 rawAvg = acc / wSum;
-    // Gentle saturation boost so colored MTS cards glow softly inside the glass
-    float luma = dot(rawAvg, float3(0.2126f, 0.7152f, 0.0722f));
-    rawAvg = clamp(mix(float3(luma), rawAvg, 1.15f), 0.0f, 1.0f);
-    float3 avgIn = (u.isLinear != 0u) ? srgb_to_lin(rawAvg) : rawAvg;
+    // Gentle saturation boost so colored MTS cards glow warmly through the frosted glass
+    float luma = dot(acc, float3(0.2126f, 0.7152f, 0.0722f));
+    acc = clamp(mix(float3(luma), acc, 1.18f), 0.0f, 1.0f);
+    float3 avgIn = (u.isLinear != 0u) ? srgb_to_lin(acc) : acc;
     return theme_to_srgb(avgIn, u);
 }
 
@@ -252,109 +241,109 @@ fragment float4 mts_dark_fs(VSOut in [[stage_in]],
         float safeBot = clamp(u.safeBottomPx, 0.0f, fh * 0.15f);
         float safeTop = clamp(u.safeTopPx, 0.0f, fh * 0.15f);
 
-        // 1) Floating Liquid Glass capsule over Flutter's BottomNavigationBar (~56-62 pt above safeBottom)
-        float pillTop = fh - safeBot - 60.0f * sc;
-        float pillBot = fh - max(safeBot - 4.0f * sc, 4.0f * sc);
-        float zoneTop = pillTop - 6.0f * sc;
+        // 1) Floating Liquid Glass capsule hugging Flutter's 56 pt BottomNavigationBar
+        float pillTop = fh - safeBot - 56.0f * sc;
+        float pillBot = fh - max(safeBot + 1.0f * sc, 3.0f * sc);
+        float zoneTop = pillTop - 2.0f * sc;
 
         if (pos.y >= zoneTop && pillBot > pillTop + 28.0f * sc) {
             float barMidY = clamp(0.5f * (pillTop + pillBot), 0.0f, fh - 1.0f);
-            float3 sL = read_srgb_clamped(src, float2(4.0f * sc, barMidY), maxCoord, u.isLinear);
-            float3 sR = read_srgb_clamped(src, float2(fw - 4.0f * sc, barMidY), maxCoord, u.isLinear);
+            float3 sL = read_srgb_clamped(src, float2(3.5f * sc, barMidY), maxCoord, u.isLinear);
+            float3 sR = read_srgb_clamped(src, float2(fw - 3.5f * sc, barMidY), maxCoord, u.isLinear);
             float3 sB = read_srgb_clamped(src, float2(fw * 0.5f, fh - 2.0f * sc), maxCoord, u.isLinear);
             float flatErr = max(length(sL - sR), length(sL - sB));
             float barLuma = dot(sL, float3(0.2126f, 0.7152f, 0.0722f));
             float barChroma = max(sL.r, max(sL.g, sL.b)) - min(sL.r, min(sL.g, sL.b));
 
             // Only engage on flat neutral light surfaces (Flutter's tab bar), not cameras/maps/banners
-            if (flatErr < 0.055f && barLuma > 0.80f && barChroma < 0.07f) {
+            if (flatErr < 0.06f && barLuma > 0.78f && barChroma < 0.08f) {
                 float3 rawBarBg = (sL + sR + sB) * (1.0f / 3.0f);
                 float3 rawCur = clamp((u.isLinear != 0u) ? lin_to_srgb(rgb) : rgb, 0.0f, 1.0f);
 
                 // Strictly separate bar background from crisp tab icons & Cyrillic text labels
                 float distToBg = length(rawCur - rawBarBg);
-                float bgMask = 1.0f - smoothstep(0.025f, 0.135f, distToBg);
+                float bgMask = 1.0f - smoothstep(0.02f, 0.21f, distToBg);
 
-                // Gently melt Flutter's pale gray top hairline divider (whether bar is 56, 58, 60, or 62 pt)
+                // Gently melt Flutter's pale gray top hairline divider (whether bar is 54..60 pt)
                 float rawLuma = dot(rawCur, float3(0.2126f, 0.7152f, 0.0722f));
                 float rawChroma = max(rawCur.r, max(rawCur.g, rawCur.b)) - min(rawCur.r, min(rawCur.g, rawCur.b));
-                if (pos.y >= pillTop - 2.0f * sc && pos.y <= pillTop + 7.0f * sc && rawChroma < 0.035f && rawLuma > 0.78f) {
-                    bgMask = max(bgMask, 1.0f - smoothstep(0.14f, 0.28f, distToBg));
+                if (pos.y >= pillTop - 2.0f * sc && pos.y <= pillTop + 5.0f * sc && rawChroma < 0.04f && rawLuma > 0.76f) {
+                    bgMask = max(bgMask, 1.0f - smoothstep(0.16f, 0.30f, distToBg));
                 }
 
                 if (bgMask > 0.005f) {
-                    float marginX = 10.0f * sc;
+                    float marginX = 9.0f * sc;
                     float2 center = float2(fw * 0.5f, 0.5f * (pillTop + pillBot));
                     float2 halfSz = float2(max(fw * 0.5f - marginX, 40.0f * sc),
                                            0.5f * (pillBot - pillTop));
-                    float radius = min(halfSz.y * 0.96f, 29.0f * sc);
+                    float radius = min(halfSz.y * 0.98f, 28.5f * sc);
 
                     float2 rel = pos - center;
                     float d = sd_rounded_box(rel, halfSz, radius);
 
                     // Mirror-continue live scrolling page content just above the tab bar
-                    float contentEdgeY = max(pillTop - 3.0f * sc, 0.0f);
+                    float contentEdgeY = max(pillTop - 1.5f * sc, 0.0f);
                     float dy = max(pos.y - pillTop, 0.0f);
 
                     // Subtle Liquid Glass radial edge refraction inside the capsule rim
-                    float2 samplePos = float2(pos.x, contentEdgeY - dy * 0.62f);
+                    float2 samplePos = float2(pos.x, contentEdgeY - dy * 0.72f);
                     if (d < 0.0f) {
-                        float edgeBand = 1.0f - smoothstep(0.0f, 12.0f * sc, -d);
+                        float edgeBand = 1.0f - smoothstep(0.0f, 11.0f * sc, -d);
                         float rlen = length(rel);
                         float2 dir = (rlen > 1e-3f) ? (rel / rlen) : float2(0.0f, -1.0f);
-                        samplePos -= dir * (edgeBand * 7.5f * sc);
+                        samplePos -= dir * (edgeBand * 6.5f * sc);
                     }
 
-                    float blurR = (d < 0.0f) ? (22.0f * sc) : (16.0f * sc);
-                    float3 backdrop = sample_frosted_backdrop(src, samplePos, contentEdgeY, blurR, maxCoord, u);
-
-                    float inside = 1.0f - smoothstep(-0.75f * sc, 0.75f * sc, d);
                     float ny = clamp((pos.y - pillTop) / max(pillBot - pillTop, 1.0f), 0.0f, 1.0f);
                     float nx = clamp(rel.x / max(halfSz.x, 1.0f), -1.0f, 1.0f);
-                    float outerFade = exp(-max(pos.y - pillBot, 0.0f) / (14.0f * sc)) * 0.26f;
+                    float blurStep = (d < 0.0f) ? ((4.0f + ny * 2.8f) * sc) : (3.8f * sc);
+                    float3 backdrop = sample_frosted_backdrop(src, samplePos, contentEdgeY, blurStep, maxCoord, u);
+
+                    float inside = 1.0f - smoothstep(-0.65f * sc, 0.65f * sc, d);
+                    float outerFade = exp(-max(pos.y - pillBot, 0.0f) / (12.0f * sc)) * 0.20f;
 
                     float3 glassColor;
                     float3 outerColor;
                     if (u.darkActive != 0u) {
                         bool isOled = (u.style == 1u);
-                        float3 tintTop = isOled ? float3(0.155f, 0.163f, 0.194f) : float3(0.205f, 0.215f, 0.248f);
-                        float3 tintBot = isOled ? float3(0.062f, 0.066f, 0.082f) : float3(0.098f, 0.104f, 0.124f);
+                        float3 tintTop = isOled ? float3(0.180f, 0.190f, 0.225f) : float3(0.232f, 0.244f, 0.282f);
+                        float3 tintBot = isOled ? float3(0.072f, 0.077f, 0.095f) : float3(0.112f, 0.118f, 0.140f);
                         float3 tint = mix(tintTop, tintBot, ny);
-                        glassColor = mix(backdrop * 1.06f, tint, isOled ? 0.58f : 0.55f);
+                        glassColor = mix(backdrop * 1.12f, tint, isOled ? 0.64f : 0.62f);
 
                         // Top curved liquid sheen + subtle bottom refraction bounce
-                        float topSheen = exp(-ny * 5.2f) * (0.095f + 0.035f * (1.0f - abs(nx)));
-                        float botBounce = exp(-(1.0f - ny) * 7.0f) * 0.035f;
+                        float topSheen = exp(-ny * 4.8f) * (0.110f + 0.040f * (1.0f - abs(nx)));
+                        float botBounce = exp(-(1.0f - ny) * 6.5f) * 0.045f;
                         glassColor += float3(topSheen + botBounce);
 
                         // Crisp 1.1 pt Fresnel rim highlight around the rounded capsule
-                        float rim = exp(-abs(d + 0.55f * sc) / (0.65f * sc));
-                        float rimBias = mix(1.00f, 0.34f, smoothstep(0.0f, 0.82f, ny));
-                        rimBias += 0.30f * smoothstep(0.65f, 1.0f, ny);
-                        rimBias *= (0.85f + 0.20f * cos(nx * 2.1f));
-                        glassColor += float3(0.88f, 0.92f, 1.00f) * (rim * 0.36f * rimBias);
+                        float rim = exp(-abs(d + 0.55f * sc) / (0.58f * sc));
+                        float rimBias = mix(1.00f, 0.36f, smoothstep(0.0f, 0.80f, ny));
+                        rimBias += 0.34f * smoothstep(0.62f, 1.0f, ny);
+                        rimBias *= (0.86f + 0.18f * cos(nx * 2.1f));
+                        glassColor += float3(0.90f, 0.93f, 1.00f) * (rim * 0.42f * rimBias);
 
                         // Clean serene bezel + soft drop shadow behind floating capsule
-                        float3 recessBase = isOled ? float3(0.0f, 0.0f, 0.0f) : float3(0.055f, 0.056f, 0.062f);
-                        float shadow = exp(-max(d, 0.0f) / (8.0f * sc)) * 0.52f;
-                        outerColor = mix(recessBase, backdrop * 0.55f, outerFade) * (1.0f - shadow);
+                        float3 recessBase = isOled ? float3(0.0f, 0.0f, 0.0f) : float3(0.047f, 0.048f, 0.054f);
+                        float shadow = exp(-max(d, 0.0f) / (7.5f * sc)) * 0.56f;
+                        outerColor = mix(recessBase, backdrop * 0.50f, outerFade) * (1.0f - shadow);
                     } else {
-                        float3 tintTop = float3(0.985f, 0.990f, 1.000f);
-                        float3 tintBot = float3(0.915f, 0.928f, 0.955f);
+                        float3 tintTop = float3(0.990f, 0.993f, 1.000f);
+                        float3 tintBot = float3(0.905f, 0.920f, 0.952f);
                         float3 tint = mix(tintTop, tintBot, ny);
-                        glassColor = mix(backdrop, tint, 0.62f);
+                        glassColor = mix(backdrop, tint, 0.60f);
 
-                        float topSheen = exp(-ny * 4.8f) * 0.11f;
+                        float topSheen = exp(-ny * 4.5f) * 0.12f;
                         glassColor = clamp(glassColor + float3(topSheen), 0.0f, 1.0f);
 
                         // Luminous white inner rim + crisp subtle dark outer border for contrast on white
-                        float innerRim = exp(-abs(d + 0.9f * sc) / (0.75f * sc));
-                        float outerEdge = exp(-abs(d - 0.35f * sc) / (0.55f * sc));
-                        glassColor = mix(glassColor, float3(1.0f), innerRim * 0.74f);
-                        glassColor -= float3(0.14f, 0.15f, 0.18f) * (outerEdge * 0.52f);
+                        float innerRim = exp(-abs(d + 0.85f * sc) / (0.68f * sc));
+                        float outerEdge = exp(-abs(d - 0.35f * sc) / (0.52f * sc));
+                        glassColor = mix(glassColor, float3(1.0f), innerRim * 0.78f);
+                        glassColor -= float3(0.16f, 0.17f, 0.21f) * (outerEdge * 0.58f);
 
-                        float shadow = exp(-max(d, 0.0f) / (9.5f * sc)) * 0.14f;
-                        outerColor = mix(float3(0.945f, 0.950f, 0.965f), backdrop, outerFade) - float3(shadow);
+                        float shadow = exp(-max(d, 0.0f) / (9.0f * sc)) * 0.16f;
+                        outerColor = mix(float3(0.942f, 0.948f, 0.964f), backdrop, outerFade) - float3(shadow);
                     }
 
                     // Fade out cleanly at the very top of zoneTop so there is no hard cut above the dock

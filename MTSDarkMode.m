@@ -115,10 +115,11 @@ static _Atomic(int)      gStripKeychainGroup = 0;
 static _Atomic(uint64_t) gKeychainFixCount   = 0;
 static _Atomic(uint64_t) gAppGroupFixCount   = 0;
 
-// Lock-free cached window metrics (stored as float bit-patterns) for Flutter raster thread
+// Lock-free cached window metrics (points + screen scale, stored as float bit-patterns)
 static _Atomic(uint32_t) gScaleBits      = 0x40400000u; // 3.0f default
-static _Atomic(uint32_t) gSafeTopPxBits  = 0u;
-static _Atomic(uint32_t) gSafeBotPxBits  = 0u;
+static _Atomic(uint32_t) gWinWidthPtBits = 0u;
+static _Atomic(uint32_t) gSafeTopPtBits  = 0u;
+static _Atomic(uint32_t) gSafeBotPtBits  = 0u;
 
 static inline void MTSStoreAtomicFloat(_Atomic(uint32_t) *dst, float v) {
     uint32_t bits = 0;
@@ -372,25 +373,18 @@ static const char * const kMTSDarkMetalSource =
 "    float2 q = abs(p) - hs + float2(r);\n"
 "    return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;\n"
 "}\n"
-"constant float2 kGlassOffsets[16] = {\n"
-"    float2(0.250f,0.000f), float2(-0.184f,0.302f), float2(0.038f,-0.431f), float2(0.243f,0.437f),\n"
-"    float2(-0.487f,-0.274f), float2(0.594f,-0.145f), float2(-0.371f,0.548f), float2(-0.077f,-0.703f),\n"
-"    float2(0.562f,0.506f), float2(-0.785f,-0.097f), float2(0.585f,-0.586f), float2(-0.031f,0.865f),\n"
-"    float2(-0.620f,-0.654f), float2(0.916f,0.175f), float2(-0.713f,0.655f), float2(0.140f,-0.990f)\n"
-"};\n"
-"static inline float3 sample_frosted_backdrop(texture2d<float, access::read> src, float2 c, float maxY, float r, uint2 mc, constant MTSDarkUniforms &u) {\n"
-"    float3 acc = read_srgb_clamped(src, float2(c.x, min(c.y, maxY)), mc, u.isLinear) * 0.12f;\n"
-"    float ws = 0.12f;\n"
-"    for (int i = 0; i < 16; ++i) {\n"
-"        float r2 = dot(kGlassOffsets[i], kGlassOffsets[i]);\n"
-"        float w = exp(-r2 * 1.45f) * 0.09f;\n"
-"        float2 sp = c + kGlassOffsets[i] * r; sp.y = min(sp.y, maxY);\n"
-"        acc += read_srgb_clamped(src, sp, mc, u.isLinear) * w; ws += w;\n"
+"constant float kGaussW[5] = { 0.06136f, 0.24477f, 0.38774f, 0.24477f, 0.06136f };\n"
+"static inline float3 sample_frosted_backdrop(texture2d<float, access::read> src, float2 c, float maxY, float stepPx, uint2 mc, constant MTSDarkUniforms &u) {\n"
+"    float3 acc = float3(0.0f);\n"
+"    for (int j = -2; j <= 2; ++j) {\n"
+"        float wy = kGaussW[j + 2], sy = min(c.y + float(j) * stepPx, maxY);\n"
+"        for (int i = -2; i <= 2; ++i) {\n"
+"            acc += read_srgb_clamped(src, float2(c.x + float(i) * stepPx * 1.15f, sy), mc, u.isLinear) * (wy * kGaussW[i + 2]);\n"
+"        }\n"
 "    }\n"
-"    float3 avg = acc / ws;\n"
-"    float lum = dot(avg, float3(0.2126f, 0.7152f, 0.0722f));\n"
-"    avg = clamp(mix(float3(lum), avg, 1.15f), 0.0f, 1.0f);\n"
-"    return theme_to_srgb((u.isLinear != 0u) ? srgb_to_lin(avg) : avg, u);\n"
+"    float lum = dot(acc, float3(0.2126f, 0.7152f, 0.0722f));\n"
+"    acc = clamp(mix(float3(lum), acc, 1.18f), 0.0f, 1.0f);\n"
+"    return theme_to_srgb((u.isLinear != 0u) ? srgb_to_lin(acc) : acc, u);\n"
 "}\n"
 "fragment float4 mts_dark_fs(VSOut in [[stage_in]], texture2d<float, access::read> src [[texture(0)]], constant MTSDarkUniforms &u [[buffer(0)]]) {\n"
 "    uint w = src.get_width(), h = src.get_height();\n"
@@ -403,49 +397,49 @@ static const char * const kMTSDarkMetalSource =
 "        float sc = max(u.scale, 1.0f), fw = float(w), fh = float(h);\n"
 "        float2 pos = float2(coord);\n"
 "        float sb = clamp(u.safeBottomPx, 0.0f, fh * 0.15f), st = clamp(u.safeTopPx, 0.0f, fh * 0.15f);\n"
-"        float pTop = fh - sb - 60.0f * sc, pBot = fh - max(sb - 4.0f * sc, 4.0f * sc), zTop = pTop - 6.0f * sc;\n"
+"        float pTop = fh - sb - 56.0f * sc, pBot = fh - max(sb + 1.0f * sc, 3.0f * sc), zTop = pTop - 2.0f * sc;\n"
 "        if (pos.y >= zTop && pBot > pTop + 28.0f * sc) {\n"
 "            float my = clamp(0.5f * (pTop + pBot), 0.0f, fh - 1.0f);\n"
-"            float3 sL = read_srgb_clamped(src, float2(4.0f*sc, my), mc, u.isLinear);\n"
-"            float3 sR = read_srgb_clamped(src, float2(fw - 4.0f*sc, my), mc, u.isLinear);\n"
+"            float3 sL = read_srgb_clamped(src, float2(3.5f*sc, my), mc, u.isLinear);\n"
+"            float3 sR = read_srgb_clamped(src, float2(fw - 3.5f*sc, my), mc, u.isLinear);\n"
 "            float3 sB = read_srgb_clamped(src, float2(fw * 0.5f, fh - 2.0f*sc), mc, u.isLinear);\n"
 "            float err = max(length(sL - sR), length(sL - sB));\n"
 "            float bl = dot(sL, float3(0.2126f, 0.7152f, 0.0722f));\n"
 "            float bc = max(sL.r, max(sL.g, sL.b)) - min(sL.r, min(sL.g, sL.b));\n"
-"            if (err < 0.055f && bl > 0.80f && bc < 0.07f) {\n"
+"            if (err < 0.06f && bl > 0.78f && bc < 0.08f) {\n"
 "                float3 rbg = (sL + sR + sB) * (1.0f / 3.0f);\n"
 "                float3 rc = clamp((u.isLinear != 0u) ? lin_to_srgb(rgb) : rgb, 0.0f, 1.0f);\n"
 "                float dist = length(rc - rbg);\n"
-"                float bm = 1.0f - smoothstep(0.025f, 0.135f, dist);\n"
+"                float bm = 1.0f - smoothstep(0.02f, 0.21f, dist);\n"
 "                float rl = dot(rc, float3(0.2126f, 0.7152f, 0.0722f));\n"
 "                float rch = max(rc.r, max(rc.g, rc.b)) - min(rc.r, min(rc.g, rc.b));\n"
-"                if (pos.y >= pTop - 2.0f*sc && pos.y <= pTop + 7.0f*sc && rch < 0.035f && rl > 0.78f) bm = max(bm, 1.0f - smoothstep(0.14f, 0.28f, dist));\n"
+"                if (pos.y >= pTop - 2.0f*sc && pos.y <= pTop + 5.0f*sc && rch < 0.04f && rl > 0.76f) bm = max(bm, 1.0f - smoothstep(0.16f, 0.30f, dist));\n"
 "                if (bm > 0.005f) {\n"
 "                    float2 ctr = float2(fw * 0.5f, 0.5f * (pTop + pBot));\n"
-"                    float2 hs = float2(max(fw * 0.5f - 10.0f*sc, 40.0f*sc), 0.5f * (pBot - pTop));\n"
+"                    float2 hs = float2(max(fw * 0.5f - 9.0f*sc, 40.0f*sc), 0.5f * (pBot - pTop));\n"
 "                    float2 rel = pos - ctr;\n"
-"                    float d = sd_rounded_box(rel, hs, min(hs.y * 0.96f, 29.0f*sc));\n"
-"                    float ce = max(pTop - 3.0f*sc, 0.0f);\n"
-"                    float2 sp = float2(pos.x, ce - max(pos.y - pTop, 0.0f) * 0.62f);\n"
-"                    if (d < 0.0f) { float eb = 1.0f - smoothstep(0.0f, 12.0f*sc, -d); float rlen = length(rel); sp -= ((rlen > 1e-3f) ? (rel / rlen) : float2(0.0f, -1.0f)) * (eb * 7.5f * sc); }\n"
-"                    float3 bd = sample_frosted_backdrop(src, sp, ce, (d < 0.0f) ? 22.0f*sc : 16.0f*sc, mc, u);\n"
-"                    float ins = 1.0f - smoothstep(-0.75f*sc, 0.75f*sc, d);\n"
+"                    float d = sd_rounded_box(rel, hs, min(hs.y * 0.98f, 28.5f*sc));\n"
+"                    float ce = max(pTop - 1.5f*sc, 0.0f);\n"
+"                    float2 sp = float2(pos.x, ce - max(pos.y - pTop, 0.0f) * 0.72f);\n"
+"                    if (d < 0.0f) { float eb = 1.0f - smoothstep(0.0f, 11.0f*sc, -d); float rlen = length(rel); sp -= ((rlen > 1e-3f) ? (rel / rlen) : float2(0.0f, -1.0f)) * (eb * 6.5f * sc); }\n"
 "                    float ny = clamp((pos.y - pTop) / max(pBot - pTop, 1.0f), 0.0f, 1.0f);\n"
 "                    float nx = clamp(rel.x / max(hs.x, 1.0f), -1.0f, 1.0f);\n"
-"                    float ofd = exp(-max(pos.y - pBot, 0.0f) / (14.0f*sc)) * 0.26f;\n"
+"                    float3 bd = sample_frosted_backdrop(src, sp, ce, (d < 0.0f) ? ((4.0f + ny * 2.8f)*sc) : (3.8f*sc), mc, u);\n"
+"                    float ins = 1.0f - smoothstep(-0.65f*sc, 0.65f*sc, d);\n"
+"                    float ofd = exp(-max(pos.y - pBot, 0.0f) / (12.0f*sc)) * 0.20f;\n"
 "                    float3 gc, oc;\n"
 "                    if (u.darkActive != 0u) {\n"
 "                        bool ol = (u.style == 1u);\n"
-"                        float3 tint = mix(ol ? float3(0.155f,0.163f,0.194f) : float3(0.205f,0.215f,0.248f), ol ? float3(0.062f,0.066f,0.082f) : float3(0.098f,0.104f,0.124f), ny);\n"
-"                        gc = mix(bd * 1.06f, tint, ol ? 0.58f : 0.55f) + float3(exp(-ny * 5.2f) * (0.095f + 0.035f * (1.0f - abs(nx))) + exp(-(1.0f - ny) * 7.0f) * 0.035f);\n"
-"                        float rim = exp(-abs(d + 0.55f*sc) / (0.65f*sc));\n"
-"                        float rb = (mix(1.0f, 0.34f, smoothstep(0.0f, 0.82f, ny)) + 0.30f * smoothstep(0.65f, 1.0f, ny)) * (0.85f + 0.20f * cos(nx * 2.1f));\n"
-"                        gc += float3(0.88f, 0.92f, 1.0f) * (rim * 0.36f * rb);\n"
-"                        oc = mix(ol ? float3(0.0f) : float3(0.055f,0.056f,0.062f), bd * 0.55f, ofd) * (1.0f - exp(-max(d, 0.0f) / (8.0f*sc)) * 0.52f);\n"
+"                        float3 tint = mix(ol ? float3(0.180f,0.190f,0.225f) : float3(0.232f,0.244f,0.282f), ol ? float3(0.072f,0.077f,0.095f) : float3(0.112f,0.118f,0.140f), ny);\n"
+"                        gc = mix(bd * 1.12f, tint, ol ? 0.64f : 0.62f) + float3(exp(-ny * 4.8f) * (0.110f + 0.040f * (1.0f - abs(nx))) + exp(-(1.0f - ny) * 6.5f) * 0.045f);\n"
+"                        float rim = exp(-abs(d + 0.55f*sc) / (0.58f*sc));\n"
+"                        float rb = (mix(1.0f, 0.36f, smoothstep(0.0f, 0.80f, ny)) + 0.34f * smoothstep(0.62f, 1.0f, ny)) * (0.86f + 0.18f * cos(nx * 2.1f));\n"
+"                        gc += float3(0.90f, 0.93f, 1.0f) * (rim * 0.42f * rb);\n"
+"                        oc = mix(ol ? float3(0.0f) : float3(0.047f,0.048f,0.054f), bd * 0.50f, ofd) * (1.0f - exp(-max(d, 0.0f) / (7.5f*sc)) * 0.56f);\n"
 "                    } else {\n"
-"                        gc = clamp(mix(bd, mix(float3(0.985f,0.99f,1.0f), float3(0.915f,0.928f,0.955f), ny), 0.62f) + float3(exp(-ny * 4.8f) * 0.11f), 0.0f, 1.0f);\n"
-"                        gc = mix(gc, float3(1.0f), exp(-abs(d + 0.9f*sc) / (0.75f*sc)) * 0.74f) - float3(0.14f,0.15f,0.18f) * (exp(-abs(d - 0.35f*sc) / (0.55f*sc)) * 0.52f);\n"
-"                        oc = mix(float3(0.945f,0.950f,0.965f), bd, ofd) - float3(exp(-max(d, 0.0f) / (9.5f*sc)) * 0.14f);\n"
+"                        gc = clamp(mix(bd, mix(float3(0.990f,0.993f,1.0f), float3(0.905f,0.920f,0.952f), ny), 0.60f) + float3(exp(-ny * 4.5f) * 0.12f), 0.0f, 1.0f);\n"
+"                        gc = mix(gc, float3(1.0f), exp(-abs(d + 0.85f*sc) / (0.68f*sc)) * 0.78f) - float3(0.16f,0.17f,0.21f) * (exp(-abs(d - 0.35f*sc) / (0.52f*sc)) * 0.58f);\n"
+"                        oc = mix(float3(0.942f,0.948f,0.964f), bd, ofd) - float3(exp(-max(d, 0.0f) / (9.0f*sc)) * 0.16f);\n"
 "                    }\n"
 "                    float em = bm * ((d < 0.0f) ? 1.0f : smoothstep(zTop, pTop, pos.y));\n"
 "                    outSrgb = clamp(mix(outSrgb, mix(oc, gc, ins), em), 0.0f, 1.0f);\n"
@@ -764,15 +758,30 @@ static UIWindow *MTSKeyWindow(void) {
 
 static void MTSUpdateWindowMetricsOnMain(UIWindow *w) {
     if (!w || !MTSIsMainAppWindow(w)) return;
-    CGFloat sc = w.contentScaleFactor;
-    if (sc < 1.0 && w.windowScene && w.windowScene.screen) {
+    // NOTE: UIWindow.contentScaleFactor is 1.0 on iOS; always prefer windowScene.screen.scale!
+    CGFloat sc = 0.0;
+    if (w.windowScene && w.windowScene.screen) {
         sc = w.windowScene.screen.scale;
     }
+    if (sc < 1.0 && w.rootViewController.isViewLoaded) {
+        sc = w.rootViewController.view.contentScaleFactor;
+    }
+    if (sc < 1.0) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        sc = [UIScreen mainScreen].scale;
+#pragma clang diagnostic pop
+    }
     if (sc < 1.0) sc = 2.0;
+
     UIEdgeInsets sa = w.safeAreaInsets;
+    CGFloat winW = w.bounds.size.width;
     MTSStoreAtomicFloat(&gScaleBits, (float)sc);
-    MTSStoreAtomicFloat(&gSafeTopPxBits, (float)(sa.top * sc));
-    MTSStoreAtomicFloat(&gSafeBotPxBits, (float)(sa.bottom * sc));
+    if (winW > 100.0) {
+        MTSStoreAtomicFloat(&gWinWidthPtBits, (float)winW);
+    }
+    MTSStoreAtomicFloat(&gSafeTopPtBits, (float)sa.top);
+    MTSStoreAtomicFloat(&gSafeBotPtBits, (float)sa.bottom);
 }
 
 static BOOL MTSDetectSystemDarkOnMain(BOOL *outResolved) {
@@ -1865,7 +1874,7 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
     NSString *msg = [NSString stringWithFormat:@"Режим: %@ • Стиль: %@\n%@\nУдержание ⚙ — вкл/выкл • Жест: 1 тап 3 пальцами",
                      modeName, styleName, statusLine];
 
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4)"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4.1)"
                                                                    message:msg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     sheet.overrideUserInterfaceStyle = MTSIsDarkActive() ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
@@ -2302,15 +2311,25 @@ static void MTSEncodeDarkPass(id drawable, id<MTLCommandBuffer> cmdBuf) {
         if (!enc) return;
         enc.label = @"MTSDarkShader";
 
+        float sc = MTSLoadAtomicFloat(&gScaleBits);
+        float winW = MTSLoadAtomicFloat(&gWinWidthPtBits);
+        if (winW > 100.0f && tex.width > 0) {
+            float derived = (float)tex.width / winW;
+            if (derived >= 1.0f && derived <= 4.5f) {
+                sc = derived;
+            }
+        }
+        if (sc < 1.0f) sc = 2.0f;
+
         MTSDarkUniforms uniforms;
         uniforms.style        = atomic_load_explicit(&gDarkStyle, memory_order_relaxed);
         uniforms.isLinear     = isLinear;
         uniforms.darkActive   = darkOn ? 1u : 0u;
         uniforms.glassMode    = glassOn ? 1u : 0u;
         uniforms.dimAccents   = (atomic_load_explicit(&gDimAccents, memory_order_relaxed) != 0) ? 1.0f : 0.0f;
-        uniforms.scale        = MTSLoadAtomicFloat(&gScaleBits);
-        uniforms.safeTopPx    = MTSLoadAtomicFloat(&gSafeTopPxBits);
-        uniforms.safeBottomPx = MTSLoadAtomicFloat(&gSafeBotPxBits);
+        uniforms.scale        = sc;
+        uniforms.safeTopPx    = MTSLoadAtomicFloat(&gSafeTopPtBits) * sc;
+        uniforms.safeBottomPx = MTSLoadAtomicFloat(&gSafeBotPtBits) * sc;
 
         [enc setRenderPipelineState:pso];
         [enc setCullMode:MTLCullModeNone];
@@ -3040,6 +3059,6 @@ static void MTSDarkModeInit(void) {
             }
         }];
 
-        NSLog(@"[MTSDarkMode] v4 initialized (1x 3-finger tap, light status bar fix, Liquid Glass nav, dark splash)");
+        NSLog(@"[MTSDarkMode] v4.1 initialized (1x 3-finger tap, light status bar fix, Liquid Glass @3x fix, dark splash)");
     }
 }

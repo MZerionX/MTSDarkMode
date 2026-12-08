@@ -2,7 +2,7 @@
 
 ![iOS 15.0+](https://img.shields.io/badge/iOS-15.0%2B-007AFF?logo=apple&logoColor=white)
 ![Arch arm64](https://img.shields.io/badge/arch-arm64-2ea44f)
-![Version v4.0.0](https://img.shields.io/badge/version-v4.0.0-E30611)
+![Version v4.1.0](https://img.shields.io/badge/version-v4.1.0-E30611)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-none-6e5494)
 ![License MIT](https://img.shields.io/badge/license-MIT-blue)
 [![Build](https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml/badge.svg)](https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml)
@@ -15,7 +15,7 @@
 
 ---
 
-## Возможности (v4.0.0)
+## Возможности (v4.1.0)
 
 - **Управление настройками — 1 тап тремя пальцами + стеклянная кнопка `⚙`:**
   - **Одиночный тап тремя пальцами** в любом месте экрана мгновенно открывает меню настроек.
@@ -25,7 +25,7 @@
     - **Перетаскивание** — прилипает к левому/правому краю с учётом выреза / Dynamic Island и полоски Home, сохраняет позицию.
     - **Автоприглушение** до `alpha 0.42` через `3.5 с` бездействия (кнопку можно скрыть прямо в меню).
 - **Стекло для навигации *(опционально, вкл/выкл в меню)*:**
-  - Превращает нижнюю панель вкладок Flutter в парящую **Liquid Glass**-капсулу с мягким 17-точечным размытием (`Vogel disc`) прокручиваемого контента, краевым преломлением, бликом по контуру (Fresnel rim) и мягкой тенью.
+  - Превращает нижнюю панель вкладок Flutter в парящую **Liquid Glass**-капсулу с мягким **5×5 Gaussian**-размытием прокручиваемого контента, краевым преломлением, бликом по контуру (Fresnel rim) и мягкой тенью.
   - Иконки и подписи вкладок отделяются маской и остаются **абсолютно чёткими**.
   - Работает **и в тёмной (`Graphite` / `OLED` / `Classic`), и в светлой теме**.
   - Автоматически скрывается при открытой клавиатуре и на полноэкранных экранах без светлой панели вкладок (камера, карты, фото).
@@ -75,7 +75,7 @@
 | Файл | Назначение |
 |---|---|
 | `MTSDarkMode.m` | Исходный код `.dylib` (ObjC + ARC + встроенный резервный MSL) |
-| `MTSDarkMode.metal` | Metal-шейдер (OKLab `Graphite`/`OLED`, Classic HSL, 17-tap Vogel Liquid Glass) |
+| `MTSDarkMode.metal` | Metal-шейдер (OKLab `Graphite`/`OLED`, Classic HSL, 5×5 Gaussian Liquid Glass) |
 | `gen_shader_header.py` | Генератор `MTSDarkShaderGen.h` (встраивает `.metallib` и MSL-исходник) |
 | `build.sh` | Сборка `.dylib` на macOS с Xcode в одну команду |
 | `patch_ipa.py` | Кроссплатформенный патчер `.ipa` (только Python 3: `LC_LOAD_DYLIB`, `--dark-splash`, `--strip-plugins`, `--team-id`) |
