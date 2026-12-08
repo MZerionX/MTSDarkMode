@@ -53,7 +53,7 @@ xcrun --sdk iphoneos clang \
     -Wno-unused-parameter \
     -I "$BUILD_DIR" \
     -install_name "@rpath/MTSDarkMode.dylib" \
-    -current_version 4.2.0 \
+    -current_version 4.2.1 \
     -compatibility_version 1.0.0 \
     -framework Foundation \
     -framework CoreFoundation \

@@ -176,6 +176,9 @@ static UIView   *gMetalCoverView  = nil;
 - (void)setSystemChromeSystemUIOverlayStyle:(NSDictionary *)style;
 - (void)onUserSettingsChanged:(id)notification;
 - (void)updateViewportMetricsIfNeeded;
+- (id)engine;
+- (BOOL)isDisplayingFlutterUI;
+- (void)textureFrameAvailable:(int64_t)textureId;
 - (id)mapWindow;
 - (id)map;
 - (void)setNightModeEnabled:(BOOL)enabled;
@@ -1431,6 +1434,11 @@ static void MTSRefreshAllUIOnMain(BOOL forceFlutterRedraw) {
     for (UIViewController *fvc in fvcs) {
         MTSThemeFlutterVCSplash(fvc, dark);
         if (changed || forceFlutterRedraw) {
+            // NEVER call [fvc.view.layer setNeedsDisplay] on FlutterMetalLayer (a CALayer
+            // subclass): CoreAnimation replaces its GPU IOSurface with a CABackingStore via
+            // -[FlutterView drawLayer:inContext:] -> takeScreenshot:UncompressedImage, where
+            // Impeller's BGRA10_XR (Wide Gamut) returns ScreenshotFormat::kUnknown and is
+            // drawn as RGBA8888 (solid neon green flash for 1-2s until the next Metal frame).
             SEL selSettings = @selector(onUserSettingsChanged:);
             if ([fvc respondsToSelector:selSettings]) {
                 ((void (*)(id, SEL, id))objc_msgSend)(fvc, selSettings, nil);
@@ -1439,8 +1447,29 @@ static void MTSRefreshAllUIOnMain(BOOL forceFlutterRedraw) {
             if ([fvc respondsToSelector:selMetrics]) {
                 ((void (*)(id, SEL))objc_msgSend)(fvc, selMetrics);
             }
-            [fvc.view setNeedsLayout];
-            [fvc.view.layer setNeedsDisplay];
+            // Schedule a clean GPU-only Impeller re-composite (regenerate_layer_tree = false)
+            // on the next vsync so even completely static screens update instantly.
+            BOOL canSchedule = fvc.isViewLoaded && (fvc.view.window != nil);
+            if (canSchedule) {
+                SEL selDisp = @selector(isDisplayingFlutterUI);
+                if ([fvc respondsToSelector:selDisp] &&
+                    !((BOOL (*)(id, SEL))objc_msgSend)(fvc, selDisp)) {
+                    canSchedule = NO;
+                }
+            }
+            if (canSchedule) {
+                SEL selEng = @selector(engine);
+                if ([fvc respondsToSelector:selEng] &&
+                    ((id (*)(id, SEL))objc_msgSend)(fvc, selEng) == nil) {
+                    canSchedule = NO;
+                }
+            }
+            if (canSchedule) {
+                SEL selTex = @selector(textureFrameAvailable:);
+                if ([fvc respondsToSelector:selTex]) {
+                    ((void (*)(id, SEL, int64_t))objc_msgSend)(fvc, selTex, (int64_t)0x7FFFFF4D54530001LL);
+                }
+            }
         }
     }
     for (WKWebView *wv in wvs) {
@@ -1874,7 +1903,7 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
     NSString *msg = [NSString stringWithFormat:@"Режим: %@ • Стиль: %@\n%@\nУдержание ⚙ — вкл/выкл • Жест: двойной тап 1 пальцем",
                      modeName, styleName, statusLine];
 
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4.2)"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4.2.1)"
                                                                    message:msg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     sheet.overrideUserInterfaceStyle = MTSIsDarkActive() ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
@@ -3078,6 +3107,6 @@ static void MTSDarkModeInit(void) {
             }
         }];
 
-        NSLog(@"[MTSDarkMode] v4.2 initialized (2x 1-finger tap, light status bar fix, Liquid Glass @3x fix, dark splash)");
+        NSLog(@"[MTSDarkMode] v4.2.1 initialized (2x 1-finger tap, no-green-flash GPU redraw, light status bar fix, Liquid Glass @3x fix, dark splash)");
     }
 }

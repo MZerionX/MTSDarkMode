@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/iOS-15.0%2B-007AFF?logo=apple&logoColor=white" alt="iOS 15.0+" />
   <img src="https://img.shields.io/badge/arch-arm64-2ea44f" alt="Arch arm64" />
-  <img src="https://img.shields.io/badge/version-v4.2.0-E30611" alt="Version v4.2.0" />
+  <img src="https://img.shields.io/badge/version-v4.2.1-E30611" alt="Version v4.2.1" />
   <img src="https://img.shields.io/badge/dependencies-none-6e5494" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" />
   <a href="https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml"><img src="https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
@@ -25,7 +25,7 @@
 
 ---
 
-## Возможности (v4.2.0)
+## Возможности (v4.2.1)
 
 - **Управление настройками — двойной тап одним пальцем + стеклянная кнопка `⚙`:**
   - **Двойной тап одним пальцем** в любом месте экрана мгновенно открывает меню настроек (не перехватывает нажатия клавиатуры, кнопки `⚙` и нативных полей ввода).
@@ -91,7 +91,7 @@
 | `patch_ipa.py` | Кроссплатформенный патчер `.ipa` (только Python 3: `LC_LOAD_DYLIB`, `--dark-splash`, `--strip-plugins`, `--team-id`) |
 | `.github/workflows/build.yml` | Облачная сборка на `macos-latest` (с предкомпилированным `.metallib`) |
 | `assets/logo.png` | Логотип проекта в стиле МТС Dark Mode (`512×512` RGBA PNG) |
-| `CHANGELOG.md` | Полная история изменений (`v1.0.0` → `v4.2.0`) и контрольные суммы |
+| `CHANGELOG.md` | Полная история изменений (`v1.0.0` → `v4.2.1`) и контрольные суммы |
 | `BUILD_LOG.md` | Технический лог анализа `by.mts.mymts` v3.6.0 и верификации сборки |
 
 ---

@@ -4,6 +4,20 @@
 
 ---
 
+## [v4.2.1] — 2026-12-08
+
+### Исправлено
+- **Зелёное мигание экрана (1–2 сек) при выборе любой настройки (а также при быстром переключении темы и появлении клавиатуры со стеклом):**
+  - Убран вызов `[fvc.view.layer setNeedsDisplay]` (и лишний `[fvc.view setNeedsLayout]`) из `MTSRefreshAllUIOnMain`. Так как `FlutterMetalLayer` наследуется напрямую от `CALayer` (не `CAMetalLayer`), `setNeedsDisplay` без мгновенной подмены `layer.contents` заставлял CoreAnimation сбрасывать GPU `IOSurface` в `CABackingStore` через `-[FlutterView drawLayer:inContext:]` → синхронный `takeScreenshot:UncompressedImage`. На экранах Display P3 (`MTLPixelFormatBGRA10_XR`, `552`) в Impeller (Flutter 3.38) `ToScreenshotFormat(kB10G10R10A10XR)` возвращает `kUnknown`, который `FlutterView.mm` рисует как `RGBA8888` — из-за этого белый `#FFFFFF` превращается в `#80DF80`, серые карточки `#F2F3F7` в `#80DB80` / `#00D980`, а тёмный фон `#101010` в `#006800` до следующего Metal-кадра.
+- **Мгновенная перерисовка статичного экрана без мигания:** заменено на чистый GPU-запрос следующего кадра через `-[FlutterViewController textureFrameAvailable:]` (`Shell::OnPlatformViewMarkTextureFrameAvailable` → `ScheduleFrame(false)`) с проверками `isViewLoaded`, `view.window`, `isDisplayingFlutterUI` и `engine != nil`.
+
+### Контрольные суммы (`v4.2.1`)
+- `MTSDarkMode.dylib`: `143 168` байт (`current_version 4.2.1`, 35/35 SHA-256 страниц `CS_CodeDirectory`)
+- SHA-256: `798cfb45936873027433a769341c8f2aa9b1bdbd15483434013a806ce120d145`
+- CDHash: `dfd16febd11d974db15ec3516cee4a09380e5bee`
+
+---
+
 ## [v4.2.0] — 2026-12-08
 
 ### Изменено
