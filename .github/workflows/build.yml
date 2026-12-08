@@ -1,0 +1,107 @@
+name: Build MTSDarkMode.dylib
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: "Прямая ссылка на расшифрованный .ipa (необязательно — если пусто, соберётся только .dylib)"
+        required: false
+        default: ""
+      team_id:
+        description: "Apple Team ID (10 символов, ТОЛЬКО если переподписываете своим сертификатом; для TrollStore оставьте пустым)"
+        required: false
+        default: ""
+      strip_plugins:
+        description: "Удалить виджеты/расширения (для бесплатного Apple ID)"
+        type: boolean
+        required: false
+        default: false
+      dark_splash:
+        description: "Патчить статический LaunchScreen/Main nib в тёмный (#101011)"
+        type: boolean
+        required: false
+        default: true
+  push:
+    paths:
+      - "MTSDarkMode.m"
+      - "MTSDarkMode.metal"
+      - "build.sh"
+      - "patch_ipa.py"
+      - "gen_shader_header.py"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build MTSDarkMode.dylib (arm64 + precompiled metallib)
+        run: |
+          chmod +x build.sh
+          ./build.sh
+          otool -L MTSDarkMode.dylib
+
+      - name: Upload MTSDarkMode.dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MTSDarkMode-dylib
+          path: MTSDarkMode.dylib
+          retention-days: 30
+
+      - name: Patch IPA (optional, if ipa_url provided)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.ipa_url != '' }}
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+          TEAM_ID: ${{ inputs.team_id }}
+          STRIP_PLUGINS: ${{ inputs.strip_plugins }}
+          DARK_SPLASH: ${{ inputs.dark_splash }}
+        run: |
+          set -euo pipefail
+          echo "[*] Downloading IPA..."
+          curl -fL --retry 3 "$IPA_URL" -o input.ipa
+          # Extract original entitlements BEFORE patching (for TrollStore preservation)
+          unzip -q input.ipa "Payload/*.app/Runner" -d orig_extract 2>/dev/null || true
+          ORIG_BIN="$(find orig_extract -name Runner -type f | head -n 1 || true)"
+          if [[ -n "$ORIG_BIN" ]]; then
+            codesign -d --entitlements - --xml "$ORIG_BIN" > orig_ent.plist 2>/dev/null || true
+          fi
+          rm -rf orig_extract
+
+          ARGS=("input.ipa" "MTSDarkMode.dylib" "-o" "MyMTS_DarkMode.ipa")
+          if [[ -n "$TEAM_ID" ]]; then
+            ARGS+=("--team-id" "$TEAM_ID")
+          fi
+          if [[ "$STRIP_PLUGINS" == "true" ]]; then
+            ARGS+=("--strip-plugins")
+          fi
+          if [[ "$DARK_SPLASH" == "true" ]]; then
+            ARGS+=("--dark-splash")
+          fi
+          python3 patch_ipa.py "${ARGS[@]}"
+
+          # Ad-hoc sign dylib and Runner.app inside the archive (TrollStore-ready)
+          unzip -q MyMTS_DarkMode.ipa -d unpacked
+          APP_DIR="$(find unpacked/Payload -maxdepth 1 -name '*.app' | head -n 1)"
+          codesign --force --sign - "$APP_DIR/Frameworks/MTSDarkMode.dylib"
+          if [[ -z "$TEAM_ID" && -s orig_ent.plist ]]; then
+            codesign --force --sign - --entitlements orig_ent.plist "$APP_DIR"
+          else
+            codesign --force --sign - "$APP_DIR"
+          fi
+          rm -f MyMTS_DarkMode.ipa orig_ent.plist
+          (cd unpacked && zip -qry ../MyMTS_DarkMode.ipa Payload)
+          ls -lh MyMTS_DarkMode.ipa
+
+      - name: Upload patched IPA artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.ipa_url != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyMTS-DarkMode-IPA
+          path: MyMTS_DarkMode.ipa
+          retention-days: 7
