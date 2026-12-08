@@ -1,0 +1,23 @@
+# Build outputs & generated headers
+build/
+*.o
+*.air
+*.metallib
+*.dylib
+*ShaderGen.h
+*.zip
+
+# Never commit decrypted IPAs or extracted third-party storyboard assets
+*.ipa
+*.nib
+dark_splash/
+Payload/
+unpacked/
+orig_ent.plist
+
+# OS & Python junk
+.DS_Store
+__pycache__/
+*.py[cod]
+*.log
+.env*
