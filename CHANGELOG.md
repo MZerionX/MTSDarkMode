@@ -4,6 +4,23 @@
 
 ---
 
+## [v4.2.0] — 2026-12-08
+
+### Изменено
+- **Жест открытия настроек:** заменён с одиночного тапа тремя пальцами на **двойной тап одним пальцем** (`numberOfTouchesRequired = 1`, `numberOfTapsRequired = 2`).
+- Добавлен `UIGestureRecognizerDelegate` (`shouldRecognizeSimultaneouslyWithGestureRecognizer: -> YES`, `shouldReceiveTouch:`): жест устанавливается только на основные окна приложения (`MTSIsMainAppWindow`, не срабатывает на окне клавиатуры), игнорирует касания плавающей кнопки `⚙` и нативных элементов `UIControl` / `UITextField` / `UITextView`, не блокирует скролл и обычные нажатия Flutter.
+- Обновлены тексты меню, подсказки при скрытии `⚙` и лог инициализации (`v4.2`).
+
+### Документация
+- Добавлен логотип проекта `assets/logo.png` (`512×512` RGBA PNG с прозрачным фоном в стиле МТС Dark Mode + Liquid Glass) и центрированная шапка в `README.md`.
+
+### Контрольные суммы (`v4.2.0`)
+- `MTSDarkMode.dylib`: `143 168` байт (`current_version 4.2.0`, 35/35 SHA-256 страниц `CS_CodeDirectory`)
+- SHA-256: `52ccecbda5250ab666b053b56ebe4901a6424d4f10af26c404bcdeeb0cabe60d`
+- CDHash: `e6e9913bcfa0511165bf9ef356228e647ef96828`
+
+---
+
 ## [v4.1.0] — 2026-12-08
 
 ### Исправлено

@@ -1,11 +1,21 @@
-# MTSDarkMode
+<p align="center">
+  <img src="assets/logo.png" width="144" height="144" alt="MTSDarkMode Logo" />
+</p>
 
-![iOS 15.0+](https://img.shields.io/badge/iOS-15.0%2B-007AFF?logo=apple&logoColor=white)
-![Arch arm64](https://img.shields.io/badge/arch-arm64-2ea44f)
-![Version v4.1.0](https://img.shields.io/badge/version-v4.1.0-E30611)
-![Zero Dependencies](https://img.shields.io/badge/dependencies-none-6e5494)
-![License MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Build](https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml/badge.svg)](https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml)
+<h1 align="center">MTSDarkMode</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS-15.0%2B-007AFF?logo=apple&logoColor=white" alt="iOS 15.0+" />
+  <img src="https://img.shields.io/badge/arch-arm64-2ea44f" alt="Arch arm64" />
+  <img src="https://img.shields.io/badge/version-v4.2.0-E30611" alt="Version v4.2.0" />
+  <img src="https://img.shields.io/badge/dependencies-none-6e5494" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT" />
+  <a href="https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml"><img src="https://github.com/MZerionX/MTSDarkMode/actions/workflows/build.yml/badge.svg" alt="Build" /></a>
+</p>
+
+<p align="center">
+  Тёмная тема (OKLab Metal-шейдер), <b>Liquid Glass</b>-навигация и sideload-фикс Keychain <code>-34018</code> для <b>«Мой МТС (Беларусь)»</b>
+</p>
 
 Автономный `.dylib`-твик **без внешних зависимостей** (не требуются Substrate, ElleKit, Theos или джейлбрейк), добавляющий полноценную тёмную тему, опциональную **Liquid Glass**-навигацию и встроенный sideload-фикс Keychain `-34018` для приложения **«Мой МТС (Беларусь)»** (`by.mts.mymts` v3.6.0, Flutter 3.38 / Impeller).
 
@@ -15,10 +25,10 @@
 
 ---
 
-## Возможности (v4.1.0)
+## Возможности (v4.2.0)
 
-- **Управление настройками — 1 тап тремя пальцами + стеклянная кнопка `⚙`:**
-  - **Одиночный тап тремя пальцами** в любом месте экрана мгновенно открывает меню настроек.
+- **Управление настройками — двойной тап одним пальцем + стеклянная кнопка `⚙`:**
+  - **Двойной тап одним пальцем** в любом месте экрана мгновенно открывает меню настроек (не перехватывает нажатия клавиатуры, кнопки `⚙` и нативных полей ввода).
   - **Плавающая кнопка `⚙`** (`38×38 pt`): на **iOS 26+** использует нативный **`UIGlassEffect` (Liquid Glass)** с интерактивной реакцией, на **iOS 15–25** — `UIVisualEffectView` с размытием.
     - **Тап** — открыть меню настроек.
     - **Удержание (~0.45 с)** — быстрое переключение **Тёмная ↔ Светлая**.
@@ -58,7 +68,7 @@
 | Тап по кнопке **`⚙`** | Открыть меню настроек |
 | Удержание **`⚙`** (`~0.45 с`) | Быстрое переключение **Тёмная ↔ Светлая** |
 | Перетаскивание **`⚙`** | Переместить к левому/правому краю (сохраняется) |
-| **1 тап тремя пальцами** | Открыть меню настроек (работает даже при скрытой `⚙`) |
+| **Двойной тап одним пальцем** | Открыть меню настроек (работает даже при скрытой `⚙`) |
 
 **Настройки в меню:**
 - **Режим:** `Авто (как в iOS)` / `Всегда тёмная` / `Всегда светлая`
@@ -80,7 +90,8 @@
 | `build.sh` | Сборка `.dylib` на macOS с Xcode в одну команду |
 | `patch_ipa.py` | Кроссплатформенный патчер `.ipa` (только Python 3: `LC_LOAD_DYLIB`, `--dark-splash`, `--strip-plugins`, `--team-id`) |
 | `.github/workflows/build.yml` | Облачная сборка на `macos-latest` (с предкомпилированным `.metallib`) |
-| `CHANGELOG.md` | Полная история изменений (`v1.0.0` → `v4.0.0`) и контрольные суммы |
+| `assets/logo.png` | Логотип проекта в стиле МТС Dark Mode (`512×512` RGBA PNG) |
+| `CHANGELOG.md` | Полная история изменений (`v1.0.0` → `v4.2.0`) и контрольные суммы |
 | `BUILD_LOG.md` | Технический лог анализа `by.mts.mymts` v3.6.0 и верификации сборки |
 
 ---
@@ -127,7 +138,7 @@ python3 patch_ipa.py "MyMTS-3.6.0.ipa" MTSDarkMode.dylib --dark-splash --strip-p
 
 ## Частые вопросы
 
-- **Странные цвета на странице оплаты (3-D Secure / bePaid):** нажмите `⚙` (или **1 тап 3 пальцами**) и временно отключите *«Веб-страницы (WebView)»* или переключите режим на *«Всегда светлая»*.
+- **Странные цвета на странице оплаты (3-D Secure / bePaid):** нажмите `⚙` (или сделайте **двойной тап одним пальцем**) и временно отключите *«Веб-страницы (WebView)»* или переключите режим на *«Всегда светлая»*.
 - **Apple Pay и push-уведомления:** при обычной переподписи сторонним сертификатом недоступны из-за ограничений iOS; в **TrollStore** оригинальные права сохраняются.
 - **Обновление статичного экрана после смены стиля:** твик сам инициирует перерисовку Flutter; если экран остался прежним, слегка прокрутите список.
 

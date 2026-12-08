@@ -31,7 +31,7 @@
 //         MTSMoneyBY navigation/tab bars and on the floating gear button
 //   - Fixed status bar visibility in BOTH dark (UIStatusBarStyleLightContent) and
 //     light (UIStatusBarStyleDarkContent) modes, including system-dark + tweak-light.
-//   - Single-tap 3-finger gesture to open settings + draggable floating glass gear button
+//   - Double-tap 1-finger gesture to open settings + draggable floating glass gear button
 //     (tap = settings, long-press = quick dark/light toggle, edge snap, auto-dim).
 //
 
@@ -1458,11 +1458,11 @@ static void MTSRefreshAllUIOnMain(BOOL forceFlutterRedraw) {
 
 #pragma mark - Settings Sheet & Floating Draggable Glass Gear Button
 
-@interface MTSDarkMenuHandler : NSObject
+@interface MTSDarkMenuHandler : NSObject <UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)presentMenu;
 - (void)quickToggleTheme;
-- (void)handleTripleFingerTap:(UITapGestureRecognizer *)gr;
+- (void)handleSingleFingerDoubleTap:(UITapGestureRecognizer *)gr;
 @end
 
 @interface MTSFloatingGearView : UIView
@@ -1871,10 +1871,10 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
     NSString *statusLine = (kcFixes > 0)
         ? [NSString stringWithFormat:@"Metal: %@ • Keychain-фикс: %llu", metalState, (unsigned long long)kcFixes]
         : [NSString stringWithFormat:@"Metal: %@", metalState];
-    NSString *msg = [NSString stringWithFormat:@"Режим: %@ • Стиль: %@\n%@\nУдержание ⚙ — вкл/выкл • Жест: 1 тап 3 пальцами",
+    NSString *msg = [NSString stringWithFormat:@"Режим: %@ • Стиль: %@\n%@\nУдержание ⚙ — вкл/выкл • Жест: двойной тап 1 пальцем",
                      modeName, styleName, statusLine];
 
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4.1)"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Мой МТС — Тёмная тема (v4.2)"
                                                                    message:msg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     sheet.overrideUserInterfaceStyle = MTSIsDarkActive() ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
@@ -1962,7 +1962,7 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
         MTSUpdateGearButtonOnMain(MTSIsDarkActive());
         if (!next) {
             UIAlertController *hint = [UIAlertController alertControllerWithTitle:@"Иконка скрыта"
-                                                                          message:@"Чтобы снова открыть настройки и вернуть шестерёнку, нажмите один раз тремя пальцами в любом месте экрана."
+                                                                          message:@"Чтобы снова открыть настройки и вернуть шестерёнку, сделайте двойной тап одним пальцем в любом месте экрана."
                                                                    preferredStyle:UIAlertControllerStyleAlert];
             hint.overrideUserInterfaceStyle = MTSIsDarkActive() ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
             [hint addAction:[UIAlertAction actionWithTitle:@"Понятно" style:UIAlertActionStyleDefault handler:nil]];
@@ -1990,7 +1990,26 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
     [top presentViewController:sheet animated:YES completion:nil];
 }
 
-- (void)handleTripleFingerTap:(UITapGestureRecognizer *)gr {
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    for (UIView *cur = touch.view; cur && cur != gestureRecognizer.view; cur = cur.superview) {
+        if (gGearView && !gGearView.hidden && cur == gGearView) {
+            return NO;
+        }
+        if ([cur isKindOfClass:[UIControl class]] ||
+            [cur isKindOfClass:[UITextField class]] ||
+            [cur isKindOfClass:[UITextView class]]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+- (void)handleSingleFingerDoubleTap:(UITapGestureRecognizer *)gr {
     if (gr.state == UIGestureRecognizerStateRecognized) {
         [self presentMenu];
     }
@@ -2000,20 +2019,20 @@ static void MTSUpdateGearButtonOnMain(BOOL dark) {
 
 static void MTSInstallGestureOnWindow(UIWindow *w) {
     if (!w) return;
+    if (!MTSIsMainAppWindow(w)) return;
     if (![objc_getAssociatedObject(w, kGestureAddedKey) boolValue]) {
         objc_setAssociatedObject(w, kGestureAddedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[MTSDarkMenuHandler shared]
-                                                                              action:@selector(handleTripleFingerTap:)];
-        tap.numberOfTouchesRequired = 3;
-        tap.numberOfTapsRequired = 1; // Single 3-finger tap
+                                                                              action:@selector(handleSingleFingerDoubleTap:)];
+        tap.numberOfTouchesRequired = 1;
+        tap.numberOfTapsRequired = 2; // Double tap with 1 finger
         tap.cancelsTouchesInView = NO;
         tap.delaysTouchesBegan = NO;
         tap.delaysTouchesEnded = NO;
+        tap.delegate = [MTSDarkMenuHandler shared];
         [w addGestureRecognizer:tap];
     }
-    if (MTSIsMainAppWindow(w)) {
-        MTSAttachGearToWindowOnMain(w);
-    }
+    MTSAttachGearToWindowOnMain(w);
 }
 
 #pragma mark - Async Metal Pipeline Cache & Per-Frame Encoding
@@ -3059,6 +3078,6 @@ static void MTSDarkModeInit(void) {
             }
         }];
 
-        NSLog(@"[MTSDarkMode] v4.1 initialized (1x 3-finger tap, light status bar fix, Liquid Glass @3x fix, dark splash)");
+        NSLog(@"[MTSDarkMode] v4.2 initialized (2x 1-finger tap, light status bar fix, Liquid Glass @3x fix, dark splash)");
     }
 }
